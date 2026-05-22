@@ -2,29 +2,48 @@ python
 import os
 import logging
 import asyncio
+from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import Command
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-# Включаем логирование для отслеживания ошибок и работы бота
+# Настройка логирования
 logging.basicConfig(level=logging.INFO)
 
-# Получаем токен из переменных окружения, которые предоставляет Render
+# Токен берем из переменных окружения
 API_TOKEN = os.getenv("TOKEN")
-
 if not API_TOKEN:
-    raise ValueError("Переменная окружения TOKEN не найдена. Пожалуйста, добавьте её в настройках Render.")
+    raise ValueError("Переменная окружения TOKEN не задана!")
+
+# Порт для Render Web Service (Render автоматически передает переменную PORT)
+PORT = int(os.getenv("PORT", "10000"))
 
 # Инициализируем бота и диспетчер
 bot = Bot(token=API_TOKEN)
 dp = Dispatcher()
 
-# ID стикера с китом из вашего лога
+# ID стикера кита и ссылки
 WHALE_STICKER_ID = "CAACAgEAAxkBAAFKV1RqEF_JacpzbFDVm0tHXYhFeNMFegACGwMAArAHGESRLvZwzZJ9sjsE"
 OFFICIAL_CHANNEL_URL = "https://t.me/samosoboy_official"
-MINI_APP_URL = "https://t.me/samosoboy_bot/app"  # Замените на реальную ссылку вашего Mini App в Telegram
+MINI_APP_URL = "https://t.me/samosoboy_bot/app"  # Ссылка на Mini App
 
-# --- МЕНЮ И КНОПКИ ---
+# --- ДЕБАТЫ И ВЕБ-СЕРВЕР ДЛЯ RENDER WEB SERVICE ---
+# Этот веб-сервер нужен ТОЛЬКО для того, чтобы Render видел, что наш Web Service успешно запустился и слушает порт.
+async def handle_health_check(request):
+    return web.Response(text="Бот СамоСобой запущен и работает!", status=200)
+
+async def start_web_server():
+    app = web.Application()
+    app.router.add_get('/', handle_health_check)
+    app.router.add_get('/healthz', handle_health_check)
+    
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, '0.0.0.0', PORT)
+    await site.start()
+    logging.info(f"Здоровье Web-сервиса запущено на порту {PORT}")
+
+# --- КЛАВИАТУРЫ ОПРОСА ---
 
 def get_start_keyboard():
     builder = InlineKeyboardBuilder()
@@ -33,19 +52,18 @@ def get_start_keyboard():
 
 def get_step_1_keyboard():
     builder = InlineKeyboardBuilder()
-    builder.button(text="1-3 кораблика", callback_data="step_2")
-    builder.button(text="3-5 корабликов", callback_data="step_2")
-    builder.button(text="5-7 корабликов", callback_data="step_2")
+    builder.button(text="1-3", callback_data="step_2")
+    builder.button(text="3-5", callback_data="step_2")
+    builder.button(text="5-7", callback_data="step_2")
     builder.button(text="Я не хочу", callback_data="step_2")
-    # Располагаем по одной кнопке в ряд (в столбик)
-    builder.adjust(1)
+    builder.adjust(1) # Кнопки по одной в ряд (в столбик)
     return builder.as_markup()
 
 def get_step_2_keyboard():
     builder = InlineKeyboardBuilder()
-    builder.button(text="9-13 лет", callback_data="step_3")
-    builder.button(text="13-15 лет", callback_data="step_3")
-    builder.button(text="16-18 лет", callback_data="step_3")
+    builder.button(text="9-13", callback_data="step_3")
+    builder.button(text="13-15", callback_data="step_3")
+    builder.button(text="16-18", callback_data="step_3")
     builder.button(text="18 и старше", callback_data="step_3")
     builder.button(text="Не имеет значения", callback_data="step_3")
     builder.adjust(1)
@@ -53,9 +71,7 @@ def get_step_2_keyboard():
 
 def get_step_3_keyboard():
     builder = InlineKeyboardBuilder()
-    # Кнопка со ссылкой на официальный канал
     builder.button(text="📢 Подписаться", url=OFFICIAL_CHANNEL_URL)
-    # Кнопка завершения настройки
     builder.button(text="🏁 Завершить", callback_data="finish")
     builder.adjust(1)
     return builder.as_markup()
@@ -67,13 +83,10 @@ def get_final_keyboard():
     builder.adjust(1)
     return builder.as_markup()
 
-
 # --- ОБРАБОТЧИКИ СОБЫТИЙ ---
 
-# Обработка команды /start
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
-    # Теплое, но лаконичное приветствие
     welcome_text = (
         f"Привет, {message.from_user.first_name}! 👋\n\n"
         "Рады видеть тебя на борту. **СамоСобой** — это уютный океан, "
@@ -86,7 +99,6 @@ async def cmd_start(message: types.Message):
         parse_mode="Markdown"
     )
 
-# Переход к Шагу 1
 @dp.callback_query(F.data == "step_1")
 async def process_step_1(callback: types.CallbackQuery):
     step_1_text = (
@@ -100,7 +112,6 @@ async def process_step_1(callback: types.CallbackQuery):
     )
     await callback.answer()
 
-# Переход к Шагу 2
 @dp.callback_query(F.data == "step_2")
 async def process_step_2(callback: types.CallbackQuery):
     step_2_text = (
@@ -114,7 +125,6 @@ async def process_step_2(callback: types.CallbackQuery):
     )
     await callback.answer()
 
-# Переход к Шагу 3
 @dp.callback_query(F.data == "step_3")
 async def process_step_3(callback: types.CallbackQuery):
     step_3_text = (
@@ -128,33 +138,30 @@ async def process_step_3(callback: types.CallbackQuery):
     )
     await callback.answer()
 
-# Финал настройки: удаление сообщения, стикер и финальный блок приветствия
 @dp.callback_query(F.data == "finish")
 async def process_finish(callback: types.CallbackQuery):
     chat_id = callback.message.chat.id
     first_name = callback.from_user.first_name
     
-    # 1. Удаляем интерактивное сообщение опроса
+    # Удаляем текущее сообщение опроса
     try:
         await callback.message.delete()
     except Exception as e:
         logging.error(f"Не удалось удалить сообщение: {e}")
         
-    # Подтверждаем callback во избежание бесконечной загрузки кнопки
     await callback.answer()
 
-    # 2. Отправляем стикер кита
+    # Отправляем стикер кита из лога
     try:
         await bot.send_sticker(chat_id=chat_id, sticker=WHALE_STICKER_ID)
     except Exception as e:
         logging.error(f"Не удалось отправить стикер: {e}")
 
-    # 3. Отправляем финальное теплое напутствие и открываем функционал
+    # Финальное теплое приветствие
     final_text = (
-        f"*Добро пожаловать, {first_name}!* 🌊\n\n"
-        "Отправьте свой первый кораблик в плавание через приложение "
-        "или с помощью бота, если нет сети.\n\n"
-        "⚠️ _Пожалуйста, будьте добры к другим и не оставляйте слишком личную информацию._"
+        f"*Добро пожаловать, {first_name}!*\n\n"
+        "Отправьте свой первый кораблик в плавание через приложение или с помощью бота, если нет сети. "
+        "Пожалуйста, будьте добры и не оставляйте слишком личную информацию."
     )
     
     await bot.send_message(
@@ -164,19 +171,20 @@ async def process_finish(callback: types.CallbackQuery):
         parse_mode="Markdown"
     )
 
-# Заглушка для ручной отправки кораблика текстом
 @dp.callback_query(F.data == "send_boat")
 async def process_send_boat(callback: types.CallbackQuery):
     await callback.message.answer(
-        "Напишите текст вашей мысли (до 280 символов), и я упакую её в бутылку и запущу на воду. ⛵️"
+        "Напишите текст вашей мысли (до 280 символов), и я отправлю её в плавание. ⛵️"
     )
     await callback.answer()
 
-
-# --- ЗАПУСК БОТА ---
+# --- ЗАПУСК БОТА С СЕРВЕРОМ ---
 
 async def main():
-    # Удаляем вебхуки (если они были) и запускаем лонг-поллинг
+    # Запускаем фоновый веб-сервер для прохождения проверок Render
+    await start_web_server()
+    
+    # Удаляем вебхуки и запускаем лонг-поллинг бота
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
